@@ -1,0 +1,45 @@
+# Every setting that defines the experiment lives here. The experimental
+# variables (architecture, seed) are command-line arguments of train.py.
+
+[data]
+path = "data/pneumoniamnist_224.npz"          # 224x224 PneumoniaMNIST from MedMNIST v2 (Zenodo record 10519652)
+md5 = "d6a3c71de1b945ea11211b03746c1fe1"       # published checksum; loading fails if the file differs
+image_size = 224
+expected_counts = { train = 4708, val = 524, test = 624 }
+
+[degrade]
+# Simulated low-dose, low-resolution acquisition. See xrayenh/degrade.py.
+downsample_factor = 2          # detector binning: 2x2 pixels averaged, then bicubic back to the original grid
+attenuation_range = 3.0        # display value 1.0 corresponds to exp(-3.0) = 5% of photons transmitted
+min_counts = 0.5               # floor on detected counts, so log(0) cannot occur (photon starvation)
+train_photons_min = 100.0      # per image, the dose is drawn log-uniformly from this range during training
+train_photons_max = 1000.0
+nominal_photons = 300.0        # the dose used for model selection and the headline results
+
+[model.dncnn]
+depth = 8                      # convolution layers
+width = 48                     # channels
+
+[model.unet]
+base_width = 32                # channels at full resolution; doubled at each of the two downsamplings
+
+[train]
+device = "mps"                 # "mps" | "cuda" | "cpu"
+epochs = 20
+batch_size = 32
+crop_size = 128                # training patches; evaluation is always on the full 224x224 image
+learning_rate = 5e-4           # AdamW, cosine decay to zero
+weight_decay = 0.0
+loss = "l1"                    # mean absolute error between output and clean image
+val_degrade_seed = 1001        # the validation degradation is fixed, so epochs are comparable
+
+[eval]
+batch_size = 32
+photon_levels = [30.0, 100.0, 300.0, 1000.0, 3000.0]   # 30 and 3000 lie OUTSIDE the training range
+test_degrade_seed = 2002
+gaussian_sigmas = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0]   # candidates, chosen on validation PSNR per dose
+median_sizes = [3, 5, 7, 9, 11, 13]
+n_bootstrap = 1000
+bootstrap_seed = 0
+ci_level = 0.95
+example_indices = [0, 100, 200]   # test images shown in the figure; fixed in advance, not picked by eye
