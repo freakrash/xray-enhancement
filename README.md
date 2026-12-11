@@ -4,7 +4,8 @@ Two small PyTorch networks trained to restore simulated low-dose, low-resolution
 chest radiographs, measured against classical filters on a held-out test set.
 
 **Status: trained and evaluated.** Six models (2 architectures x 3 seeds) were
-trained and scored once on the test split. Every number below comes from
+trained and scored on the test split (scored twice; see the note on the
+filter range below). Every number below comes from
 `results/results.json`, written by `xrayenh/evaluate.py`.
 
 This is a methods demonstration on simulated degradation. It is not a medical
