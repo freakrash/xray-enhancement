@@ -100,6 +100,11 @@ pip install -r requirements.txt
 python -m unittest discover -s tests          # 19 tests, synthetic data, no dataset needed
 ```
 
+The same tests run on GitHub Actions on every push and pull request
+(`.github/workflows/tests.yml`, Python 3.11, CPU only). They check the metrics,
+the degradation, the models and the filters against known values on synthetic
+images; they do not retrain anything or re-check the reported results.
+
 Download `pneumoniamnist_224.npz` (214 MB) from the official MedMNIST v2 record,
 https://zenodo.org/records/10519652, into `data/`. Loading checks its MD5.
 
