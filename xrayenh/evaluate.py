@@ -40,6 +40,22 @@ def bootstrap_ci(values: np.ndarray, n_boot: int, seed: int, level: float) -> li
     return [float(np.quantile(means, alpha)), float(np.quantile(means, 1 - alpha))]
 
 
+DEFINING_SECTIONS = ("data", "degrade", "model", "train")
+
+
+def check_run_configs(cfg: dict, run_dirs, config_name="--config") -> None:
+    """Stop if any run was trained under different data, degradation, model or
+    training settings than `cfg`. The [eval] section may differ.
+
+    Raises ValueError rather than using assert, so the check still runs under
+    `python -O`."""
+    for d in run_dirs:
+        run_cfg = tomllib.loads((Path(d) / "config.toml").read_text())
+        for section in DEFINING_SECTIONS:
+            if run_cfg.get(section) != cfg.get(section):
+                raise ValueError(f"{Path(d).name}: [{section}] differs from {config_name}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", type=Path, required=True)
@@ -50,10 +66,7 @@ def main():
     run_dirs = sorted(p for p in args.runs_root.iterdir() if (p / "run_info.json").exists())
     assert run_dirs, f"no finished runs in {args.runs_root}"
     cfg = tomllib.loads(args.config.read_text())
-    for d in run_dirs:
-        run_cfg = tomllib.loads((d / "config.toml").read_text())
-        for section in ("data", "degrade", "model", "train"):
-            assert run_cfg[section] == cfg[section], f"{d.name}: [{section}] differs from {args.config}"
+    check_run_configs(cfg, run_dirs, args.config)
     ecfg, dcfg = cfg["eval"], cfg["degrade"]
     device = get_device(cfg["train"]["device"])
     nominal = dcfg["nominal_photons"]

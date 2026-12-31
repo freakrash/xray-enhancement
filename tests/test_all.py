@@ -2,7 +2,9 @@
 
     python -m unittest discover -s tests
 """
+import copy
 import math
+import tempfile
 import tomllib
 import unittest
 from pathlib import Path
@@ -12,7 +14,7 @@ import torch
 
 from xrayenh.baselines import gaussian_filter, median_filter, tune
 from xrayenh.degrade import degrade, fixed_degradation, sample_training_photons
-from xrayenh.evaluate import bootstrap_ci
+from xrayenh.evaluate import bootstrap_ci, check_run_configs
 from xrayenh.metrics import SSIM_C1, psnr_db, ssim
 from xrayenh.models import ARCHITECTURES, build_model
 
@@ -146,6 +148,87 @@ class TestBaselinesAndStats(unittest.TestCase):
         self.assertTrue(lo < v.mean() < hi)
         self.assertAlmostEqual(hi - lo, 2 * 1.96 * v.std(ddof=1) / math.sqrt(500), delta=0.03)
         self.assertEqual([lo, hi], bootstrap_ci(v, 1000, 0, 0.95))
+
+
+def _write_toml(path, cfg):
+    """Minimal TOML writer for the value types config.toml uses."""
+    def val(v):
+        if isinstance(v, bool):
+            return "true" if v else "false"
+        if isinstance(v, str):
+            return '"' + v + '"'
+        if isinstance(v, list):
+            return "[" + ", ".join(val(x) for x in v) + "]"
+        if isinstance(v, dict):
+            return "{ " + ", ".join(f"{k} = {val(x)}" for k, x in v.items()) + " }"
+        return repr(v)
+
+    lines = []
+    def table(name, d):
+        scalars = {k: v for k, v in d.items() if not (isinstance(v, dict) and k in SUBTABLES.get(name, ()))}
+        lines.append(f"[{name}]")
+        lines.extend(f"{k} = {val(v)}" for k, v in scalars.items())
+        for k in SUBTABLES.get(name, ()):
+            table(f"{name}.{k}", d[k])
+    SUBTABLES = {"model": tuple(cfg["model"])}
+    for name, d in cfg.items():
+        table(name, d)
+    path.write_text("\n".join(lines) + "\n")
+
+
+class TestRunConfigCheck(unittest.TestCase):
+    """evaluate.py must refuse runs trained under a different config."""
+
+    def _runs(self, td, *cfgs):
+        dirs = []
+        for i, c in enumerate(cfgs):
+            d = Path(td) / f"run{i}"
+            d.mkdir()
+            _write_toml(d / "config.toml", c)
+            dirs.append(d)
+        return dirs
+
+    def test_writer_round_trips_config(self):
+        with tempfile.TemporaryDirectory() as td:
+            _write_toml(Path(td) / "c.toml", CFG)
+            self.assertEqual(tomllib.loads((Path(td) / "c.toml").read_text()), CFG)
+
+    def test_identical_configs_pass(self):
+        with tempfile.TemporaryDirectory() as td:
+            check_run_configs(CFG, self._runs(td, CFG, CFG))
+
+    def test_eval_section_may_differ(self):
+        run = copy.deepcopy(CFG)
+        run["eval"]["batch_size"] = 1
+        with tempfile.TemporaryDirectory() as td:
+            check_run_configs(CFG, self._runs(td, run))
+
+    def test_each_defining_section_is_checked(self):
+        changes = {
+            "data": ("image_size", 128),
+            "degrade": ("nominal_photons", 100.0),
+            "train": ("epochs", 1),
+        }
+        for section, (key, value) in changes.items():
+            run = copy.deepcopy(CFG)
+            run[section][key] = value
+            with self.subTest(section=section), tempfile.TemporaryDirectory() as td:
+                with self.assertRaisesRegex(ValueError, rf"run1: \[{section}\] differs"):
+                    check_run_configs(CFG, self._runs(td, CFG, run))
+
+    def test_nested_model_setting_is_checked(self):
+        run = copy.deepcopy(CFG)
+        run["model"]["unet"]["base_width"] = 16
+        with tempfile.TemporaryDirectory() as td:
+            with self.assertRaisesRegex(ValueError, r"run0: \[model\] differs"):
+                check_run_configs(CFG, self._runs(td, run))
+
+    def test_missing_section_is_refused(self):
+        run = copy.deepcopy(CFG)
+        del run["degrade"]
+        with tempfile.TemporaryDirectory() as td:
+            with self.assertRaisesRegex(ValueError, r"\[degrade\]"):
+                check_run_configs(CFG, self._runs(td, run))
 
 
 if __name__ == "__main__":

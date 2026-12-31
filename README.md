@@ -97,7 +97,7 @@ still picks the largest size offered (13), so it may be slightly under-tuned the
 
 ```bash
 pip install -r requirements.txt
-python -m unittest discover -s tests          # 19 tests, synthetic data, no dataset needed
+python -m unittest discover -s tests          # 25 tests, synthetic data, no dataset needed
 ```
 
 The same tests run on GitHub Actions on every push and pull request
